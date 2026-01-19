@@ -1,5 +1,7 @@
 import streamlit as st
 import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
 import plotly.express as px
 import os
 from core.data_processor import DataProcessor
@@ -57,14 +59,28 @@ class PropertyDashboard:
                 roi = ((12 * df_rent['price'].mean()) / df_sell['price'].mean()) * 100
                 st.metric("Średnie ROI", f"{roi:.2f}%")
 
-    def render_plots(self, df, var_col):
-        fig = px.histogram(df, x=var_col, nbins=30, title=f"Rozkład zmiennej: {var_col}",
+    def render_plots(self, df, var_col, time_df):
+
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            fig = px.histogram(df, x=var_col, nbins=30, title=f"Rozkład zmiennej: {var_col}",
                            color_discrete_sequence=['#3366ff'])
-        st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, use_container_width=True)
+            fig = px.box(df, x=var_col, color_discrete_sequence=['#3366ff'])
+            st.plotly_chart(fig)
+        with col2:
+            st.subheader("Zmiany wartości w czasie")
+            fig, ax = plt.subplots(figsize=(7,3))
+            sns.lineplot(x = time_df.index, y = time_df["means"], data = time_df)
+            ax.set_ylabel(f"{var_col}")
+            st.pyplot(fig)
+            
 
     def run(self):
         st.header("🏢 Analiza Nieruchomości")
         date, city, var_col = self.render_sidebar()
+        dates = self.get_available_dates()
         
         df_sell = self.load_data(date, city, "Na sprzedaż")
         df_rent = self.load_data(date, city, "Na wynajem")
@@ -72,14 +88,30 @@ class PropertyDashboard:
         if df_sell.empty or df_rent.empty:
             st.warning("Brak danych dla wybranego zakresu.")
             return
+        
+        means = []
+        for date in dates:
+            data = pd.read_csv(f"scrape_results/scrape-res-{date}/data_{city}_Na_sprzedaż.csv")
+            means.append(data[var_col].mean())
+
+        time_df_sell = pd.DataFrame({'dates': dates, 'means': means})
+        time_df_sell = time_df_sell.set_index('dates')
+        
+        means = []
+        for date in dates:
+            data = pd.read_csv(f"scrape_results/scrape-res-{date}/data_{city}_Na_wynajem.csv")
+            means.append(data[var_col].mean())
+
+        time_df_rent = pd.DataFrame({'dates': dates, 'means': means})
+        time_df_rent = time_df_rent.set_index('dates')
 
         self.render_metrics(df_rent, df_sell, var_col)
         
         tab1, tab2 = st.tabs(["Sprzedaż", "Wynajem"])
         with tab1:
-            self.render_plots(df_sell, var_col)
+            self.render_plots(df_sell, var_col, time_df_sell)
         with tab2:
-            self.render_plots(df_rent, var_col)
+            self.render_plots(df_rent, var_col, time_df_rent)
 
 if __name__ == "__main__":
     app = PropertyDashboard()
